@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LabBuffer Calc - 실험실 용액 농도·희석 계산기</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f4f6fa;
+        }
+        .mono-font {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* 탭 활성화 애니메이션 */
+        .tab-btn {
+            transition: all 0.2s ease;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- 상단 헤더 -->
+    <header class="bg-blue-950 text-white sticky top-0 z-20 shadow-md">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-blue-300">
+                    <!-- 삼각플라스크 SVG 아이콘 -->
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold tracking-tight">LabBuffer Calc · 실험실 용액 농도·희석 계산기</h1>
+                    <p class="text-xs text-blue-200">몰농도 시약 질량 산출 · 원액 희석(M₁V₁=M₂V₂) · 완충용액 레시피</p>
+                </div>
+            </div>
+
+            <button onclick="saveToLabNote()" class="px-3.5 py-2 text-xs font-bold rounded-xl bg-blue-500 hover:bg-blue-400 text-white shadow-sm transition flex items-center gap-1.5">
+                <span>📋 현재 계산 결과 실험노트에 기록</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 메인 컨텐츠 -->
+    <main class="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 space-y-6">
+
+        <!-- 알림 토스트 -->
+        <div id="toast-box" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2">
+            <span id="toast-msg">알림</span>
+        </div>
+
+        <!-- 계산 모드 선택 탭 -->
+        <nav class="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <button onclick="switchTab('molarity')" id="tab-molarity" class="tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-xs">
+                1. 몰농도 시약 질량 (g)
+            </button>
+            <button onclick="switchTab('dilution')" id="tab-dilution" class="tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100">
+                2. 원액 희석 (M₁V₁ = M₂V₂)
+            </button>
+            <button onclick="switchTab('serial')" id="tab-serial" class="tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100">
+                3. 연속 희석 (Serial Dilution)
+            </button>
+            <button onclick="switchTab('recipes')" id="tab-recipes" class="tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100">
+                4. 표준 완충용액 레시피
+            </button>
+        </nav>
+
+        <!-- [모드 1] 몰농도(M) 용액 제조 시약 질량 계산기 -->
+        <section id="panel-molarity" class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-slate-900">고체 시약으로 몰농도(M) 용액 만들기</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">공식: 필요한 시약 질량(g) = 목표 몰농도(mol/L) × 용액 부피(L) × 화학식량(g/mol)</p>
+                </div>
+                <!-- 자주 쓰는 시약 화학식량 빠른 선택 -->
+                <div class="flex items-center gap-2">
+                    <span class="text-xs text-slate-500 shrink-0">빠른 시약 선택:</span>
+                    <select onchange="selectQuickReagent(this.value)" class="px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-300 bg-slate-50 outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="">-- 시약 선택 --</option>
+                        <option value="NaCl|58.44">염화나트륨 NaCl (58.44)</option>
+                        <option value="Glucose|180.16">포도당 C₆H₁₂O₆ (180.16)</option>
+                        <option value="Sucrose|342.30">설탕 C₁₂H₂₂O₁₁ (342.30)</option>
+                        <option value="Tris|121.14">Tris Base (121.14)</option>
+                        <option value="EDTA|372.24">EDTA·2Na·2H₂O (372.24)</option>
+                        <option value="KCl|74.55">염화칼륨 KCl (74.55)</option>
+                        <option value="CaCl2|110.98">염화칼슘 CaCl₂ (110.98)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <!-- 시약 이름 및 화학식량 -->
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                    <label class="block text-xs font-bold text-slate-700">화학식량 / 분자량 (MW, g/mol)</label>
+                    <input type="number" id="mol-mw" value="58.44" step="0.01" min="0.01" oninput="calcMolarity()"
+                        class="w-full px-3 py-2 text-base font-bold mono-font rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-blue-500 outline-none">
+                    <input type="text" id="mol-name" value="NaCl (염화나트륨)" placeholder="시약명 입력" oninput="calcMolarity()"
+                        class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-600 outline-none">
+                </div>
+
+                <!-- 목표 농도 -->
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                    <label class="block text-xs font-bold text-slate-700">목표 농도 (Concentration)</label>
+                    <div class="flex gap-2">
+                        <input type="number" id="mol-conc" value="0.5" step="any" min="0" oninput="calcMolarity()"
+                            class="w-full px-3 py-2 text-base font-bold mono-font rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-blue-500 outline-none">
+                        <select id="mol-conc-unit" onchange="calcMolarity()" class="px-2.5 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white outline-none">
+                            <option value="1">M (mol/L)</option>
+                            <option value="0.001">mM</option>
+                            <option value="0.000001">µM</option>
+                        </select>
+                    </div>
+                    <p class="text-[11px] text-slate-400">1 M = 1,000 mM = 1,000,000 µM</p>
+                </div>
+
+                <!-- 목표 부피 -->
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                    <label class="block text-xs font-bold text-slate-700">최종 용액 부피 (Final Volume)</label>
+                    <div class="flex gap-2">
+                        <input type="number" id="mol-vol" value="250" step="any" min="0" oninput="calcMolarity()"
+                            class="w-full px-3 py-2 text-base font-bold mono-font rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-blue-500 outline-none">
+                        <select id="mol-vol-unit" onchange="calcMolarity()" class="px-2.5 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white outline-none">
+                            <option value="0.001">mL</option>
+                            <option value="1">L</option>
+                            <option value="0.000001">µL</option>
+                        </select>
+                    </div>
+                    <p class="text-[11px] text-slate-400">메스플라스크·비커 목표 눈금 기준</p>
+                </div>
+            </div>
+
+            <!-- 결과 카드 & 비커 시각화 -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center bg-blue-950 text-white p-5 rounded-2xl">
+                <div class="lg:col-span-8 space-y-2">
+                    <span class="inline-block px-2.5 py-0.5 rounded-md bg-blue-500/30 text-blue-200 text-xs font-semibold">제조 프로토콜 안내</span>
+                    <div class="flex items-baseline gap-3">
+                        <span class="text-xs text-blue-300">측량할 시약 질량:</span>
+                        <span id="mol-result-mass" class="text-3xl sm:text-4xl font-extrabold mono-font text-amber-300">7.305 g</span>
+                    </div>
+                    <p id="mol-protocol-text" class="text-xs sm:text-sm text-blue-100 leading-relaxed pt-1">
+                        전자저울로 <strong>NaCl (염화나트륨) 7.305 g</strong>을 정밀 측정한 뒤, 증류수 약 200 mL에 완전히 녹이고 메스플라스크를 이용해 최종 부피를 <strong>250 mL</strong>로 맞추세요.
+                    </p>
+                </div>
+                <!-- 간단한 용액 비율 시각화 -->
+                <div class="lg:col-span-4 flex flex-col items-center justify-center bg-blue-900/60 p-4 rounded-xl border border-blue-800">
+                    <div class="w-20 h-24 border-x-2 border-b-2 border-blue-300 rounded-b-xl relative overflow-hidden flex items-end justify-center bg-blue-950/50">
+                        <div class="w-full h-4/5 bg-cyan-400/30 border-t border-cyan-300 flex items-center justify-center">
+                            <span id="beaker-label" class="text-[11px] font-bold mono-font text-cyan-200">0.5 M</span>
+                        </div>
+                    </div>
+                    <span class="text-[11px] text-blue-300 mt-2">용질 + 용매 = 최종 부피</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- [모드 2] 원액 희석 계산기 (M1V1 = M2V2) -->
+        <section id="panel-dilution" class="hidden bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5">
+            <div class="border-b border-slate-100 pb-4">
+                <h2 class="text-base sm:text-lg font-bold text-slate-900">고농도 원액(Stock) 희석 계산기 (M₁V₁ = M₂V₂)</h2>
+                <p class="text-xs text-slate-500 mt-0.5">희석 전후 용질의 몰수(또는 배수)는 일정하므로, 필요한 원액 부피(V₁)와 첨가할 증류수 부피를 계산합니다.</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <!-- M1: 원액 농도 -->
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                    <label class="block text-xs font-bold text-slate-700">원액 농도 (M₁ / Stock)</label>
+                    <div class="flex gap-2">
+                        <input type="number" id="dil-m1" value="10" step="any" min="0.0001" oninput="calcDilution()"
+                            class="w-full px-3 py-2 text-base font-bold mono-font rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-blue-500 outline-none">
+                        <select id="dil-m1-unit" onchange="calcDilution()" class="px-2.5 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white outline-none">
+                            <option value="1">M (또는 X배수)</option>
+                            <option value="0.001">mM</option>
+                            <option value="0.000001">µM</option>
+                        </select>
+                    </div>
+                    <p class="text-[11px] text-slate-400">예: 10X TAE 원액 또는 10 M 염산</p>
+                </div>
+
+                <!-- M2: 목표 농도 -->
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                    <label class="block text-xs font-bold text-slate-700">목표 희석 농도 (M₂ / Working)</label>
+                    <div class="flex gap-2">
+                        <input type="number" id="dil-m2" value="1" step="any" min="0" oninput="calcDilution()"
+                            class="w-full px-3 py-2 text-base font-bold mono-font rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-blue-500 outline-none">
+                        <select id="dil-m2-unit" onchange="calcDilution()" class="px-2.5 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white outline-none">
+                            <option value="1">M (또는 X배수)</option>
+                            <option value="0.001">mM</option>
+                            <option value="0.000001">µM</option>
+                        </select>
+                    </div>
+                    <p class="text-[11px] text-slate-400">원액 농도보다 낮아야 희석 가능</p>
+                </div>
+
+                <!-- V2: 목표 최종 부피 -->
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                    <label class="block text-xs font-bold text-slate-700">만들 최종 부피 (V₂)</label>
+                    <div class="flex gap-2">
+                        <input type="number" id="dil-v2" value="500" step="any" min="0" oninput="calcDilution()"
+                            class="w-full px-3 py-2 text-base font-bold mono-font rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-blue-500 outline-none">
+                        <select id="dil-v2-unit" onchange="calcDilution()" class="px-2.5 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-white outline-none">
+                            <option value="mL">mL</option>
+                            <option value="µL">µL</option>
+                            <option value="L">L</option>
+                        </select>
+                    </div>
+                    <p class="text-[11px] text-slate-400">실험에 필요한 총 용액량</p>
+                </div>
+            </div>
+
+            <!-- 희석 결과 출력 -->
+            <div id="dil-warning" class="hidden p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                ⚠️ 목표 농도(M₂)는 원액 농도(M₁)보다 작거나 같아야 합니다.
+            </div>
+
+            <div id="dil-result-box" class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-900 text-white p-5 rounded-2xl">
+                <div class="p-4 rounded-xl bg-blue-600/20 border border-blue-400/30">
+                    <p class="text-xs text-blue-300 font-semibold">1단계: 취해야 할 원액 부피 (V₁)</p>
+                    <p id="dil-v1-out" class="text-2xl sm:text-3xl font-extrabold mono-font text-amber-300 mt-1">50.00 mL</p>
+                </div>
+                <div class="p-4 rounded-xl bg-cyan-600/20 border border-cyan-400/30">
+                    <p class="text-xs text-cyan-300 font-semibold">2단계: 첨가할 용매(증류수) 부피 (V₂ - V₁)</p>
+                    <p id="dil-solvent-out" class="text-2xl sm:text-3xl font-extrabold mono-font text-cyan-300 mt-1">450.00 mL</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- [모드 3] 연속 희석 (Serial Dilution) 시뮬레이터 -->
+        <section id="panel-serial" class="hidden bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5">
+            <div class="border-b border-slate-100 pb-4">
+                <h2 class="text-base sm:text-lg font-bold text-slate-900">연속 희석 (Serial Dilution) 단계별 설계</h2>
+                <p class="text-xs text-slate-500 mt-0.5">세균 배양액 균수 측정(CFU)이나 효소 농도별 반응 실험을 위한 다단계 등비 희석표를 자동 생성합니다.</p>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">초기 원액 농도</label>
+                    <input type="number" id="ser-start" value="100" step="any" oninput="calcSerial()"
+                        class="w-full px-3 py-2 text-sm font-bold mono-font rounded-xl border border-slate-300 bg-slate-50 focus:bg-white outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">희석 비율 (1 : N)</label>
+                    <select id="ser-factor" onchange="calcSerial()" class="w-full px-3 py-2 text-sm font-bold rounded-xl border border-slate-300 bg-slate-50 outline-none">
+                        <option value="10">10배 희석 (1 : 10)</option>
+                        <option value="2">2배 희석 (1 : 2)</option>
+                        <option value="5">5배 희석 (1 : 5)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">튜브당 최종 부피 (mL)</label>
+                    <input type="number" id="ser-vol" value="10" step="any" min="0.1" oninput="calcSerial()"
+                        class="w-full px-3 py-2 text-sm font-bold mono-font rounded-xl border border-slate-300 bg-slate-50 focus:bg-white outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">희석 단계(튜브) 수</label>
+                    <input type="number" id="ser-steps" value="5" min="2" max="8" oninput="calcSerial()"
+                        class="w-full px-3 py-2 text-sm font-bold mono-font rounded-xl border border-slate-300 bg-slate-50 focus:bg-white outline-none">
+                </div>
+            </div>
+
+            <div id="ser-guide-banner" class="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900 font-medium">
+                <!-- 피펫팅 가이드 문구 -->
+            </div>
+
+            <!-- 튜브 시각화 그리드 -->
+            <div id="serial-tubes-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                <!-- JS로 희석 튜브 렌더링 -->
+            </div>
+        </section>
+
+        <!-- [모드 4] 표준 완충용액(Buffer) 및 배지 레시피 -->
+        <section id="panel-recipes" class="hidden bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-slate-900">생명과학 표준 완충용액·배지 레시피</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">원하는 용액과 제조 부피를 선택하면 각 구성 성분의 질량과 부피를 자동 환산합니다.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <select id="recipe-select" onchange="calcRecipe()" class="px-3 py-2 text-xs font-bold rounded-xl border border-slate-300 bg-slate-50 outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="pbs">1X PBS 완충용액 (pH 7.4)</option>
+                        <option value="tae">50X TAE 전기영동 버퍼</option>
+                        <option value="lb">LB 액체 배지 (대장균 배양용)</option>
+                        <option value="ringer">생리식염수 (0.9% NaCl)</option>
+                    </select>
+                    <div class="flex items-center gap-1">
+                        <input type="number" id="recipe-vol" value="500" min="10" step="50" oninput="calcRecipe()"
+                            class="w-20 px-2.5 py-2 text-xs font-bold mono-font rounded-xl border border-slate-300 bg-white text-right">
+                        <span class="text-xs font-bold text-slate-600">mL</span>
+                    </div>
+                </div>
+            </div>
+
+            <div id="recipe-desc" class="text-xs text-slate-600 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
+                <!-- 용액 설명 -->
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                    <thead>
+                        <tr class="border-b-2 border-slate-200 text-slate-600 bg-slate-50">
+                            <th class="py-2.5 px-3">구성 성분 (Reagent)</th>
+                            <th class="py-2.5 px-3">최종 농도</th>
+                            <th class="py-2.5 px-3 text-right">필요량 (측량값)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="recipe-table-body" class="divide-y divide-slate-100">
+                        <!-- 성분 목록 -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 하단 공통: 나의 실험노트 기록장 -->
+        <section class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+            <div class="flex items-center justify-between">
+                <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <span>📓 계산 기록 메모장 (Lab Notebook)</span>
+                    <span id="note-count-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">0건</span>
+                </h3>
+                <button onclick="clearNotes()" class="text-xs text-slate-400 hover:text-rose-600">전체 삭제</button>
+            </div>
+            <div id="lab-notes-list" class="space-y-2 text-xs">
+                <p class="text-slate-400 py-3 text-center">상단의 '현재 계산 결과 실험노트에 기록' 버튼을 누르면 제조할 시약 목록이 이곳에 정리됩니다.</p>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        // 표준 완충용액 레시피 데이터 (1000 mL = 1 L 기준량)
+        const RECIPES = {
+            pbs: {
+                title: '1X PBS (Phosphate-Buffered Saline, pH 7.4)',
+                desc: '동물 세포 세척, 현미경 슬라이드 제작, 항원-항체 반응 등 생체와 삼투압 및 pH를 맞추기 위해 가장 널리 쓰는 등장 완충용액입니다.',
+                items: [
+                    { name: 'NaCl (염화나트륨)', conc: '137 mM', amountPerLiter: 8.0, unit: 'g' },
+                    { name: 'KCl (염화칼륨)', conc: '2.7 mM', amountPerLiter: 0.2, unit: 'g' },
+                    { name: 'Na₂HPO₄ (인산수소이나트륨)', conc: '10 mM', amountPerLiter: 1.44, unit: 'g' },
+                    { name: 'KH₂PO₄ (인산이수소칼륨)', conc: '1.8 mM', amountPerLiter: 0.24, unit: 'g' }
+                ]
+            },
+            tae: {
+                title: '50X TAE Buffer (DNA 아가로스 겔 전기영동 원액)',
+                desc: 'DNA 전기영동 시 pH를 유지하고 전류를 흐르게 하는 완충용액입니다. 실제 실험 시에는 증류수로 50배 희석(1X)하여 사용합니다.',
+                items: [
+                    { name: 'Tris Base', conc: '2 M', amountPerLiter: 242.0, unit: 'g' },
+                    { name: '빙초산 (Glacial Acetic Acid)', conc: '1 M', amountPerLiter: 57.1, unit: 'mL' },
+                    { name: '0.5M EDTA 용액 (pH 8.0)', conc: '50 mM', amountPerLiter: 100.0, unit: 'mL' }
+                ]
+            },
+            lb: {
+                title: 'LB 액체 배지 (Luria-Bertani Broth)',
+                desc: '유전자 재조합 실험 및 세균 생장 곡선 관찰 시 대장균(E. coli)을 배양하기 위한 기본 영양 배지입니다. 제조 후 고압증기멸균(Autoclave)이 필요합니다.',
+                items: [
+                    { name: 'Tryptone (트립톤 - 질소·아미노산원)', conc: '1.0 %', amountPerLiter: 10.0, unit: 'g' },
+                    { name: 'Yeast Extract (효모 추출물 - 비타민원)', conc: '0.5 %', amountPerLiter: 5.0, unit: 'g' },
+                    { name: 'NaCl (염화나트륨 - 삼투압 조절)', conc: '1.0 %', amountPerLiter: 10.0, unit: 'g' }
+                ]
+            },
+            ringer: {
+                title: '0.9% 생리식염수 (Physiological Saline)',
+                desc: '사람의 혈액 및 체액과 삼투압이 동일한 등장액으로, 적혈구 용혈 방지 실험이나 삼투 현상 비교 실험의 대조군으로 사용됩니다.',
+                items: [
+                    { name: 'NaCl (염화나트륨)', conc: '0.9 % (w/v)', amountPerLiter: 9.0, unit: 'g' }
+                ]
+            }
+        };
+
+        let activeTab = 'molarity';
+        let labNotes = [];
+
+        function showToast(msg) {
+            const box = document.getElementById('toast-box');
+            document.getElementById('toast-msg').textContent = msg;
+            box.classList.remove('hidden');
+            clearTimeout(window.toastTimer);
+            window.toastTimer = setTimeout(() => box.classList.add('hidden'), 2400);
+        }
+
+        // 탭 전환
+        function switchTab(tabName) {
+            activeTab = tabName;
+            const tabs = ['molarity', 'dilution', 'serial', 'recipes'];
+            tabs.forEach(t => {
+                const btn = document.getElementById(`tab-${t}`);
+                const panel = document.getElementById(`panel-${t}`);
+                if (t === tabName) {
+                    btn.className = 'tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 text-white shadow-xs';
+                    panel.classList.remove('hidden');
+                } else {
+                    btn.className = 'tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100';
+                    panel.classList.add('hidden');
+                }
+            });
+        }
+
+        // 1. 몰농도 계산기
+        function selectQuickReagent(val) {
+            if (!val) return;
+            const [name, mw] = val.split('|');
+            document.getElementById('mol-name').value = name;
+            document.getElementById('mol-mw').value = mw;
+            calcMolarity();
+        }
+
+        function calcMolarity() {
+            const mw = parseFloat(document.getElementById('mol-mw').value) || 0;
+            const name = document.getElementById('mol-name').value.trim() || '시약';
+            const concVal = parseFloat(document.getElementById('mol-conc').value) || 0;
+            const concFactor = parseFloat(document.getElementById('mol-conc-unit').value);
+            const concSelect = document.getElementById('mol-conc-unit');
+            const concUnitLabel = concSelect.options[concSelect.selectedIndex].text.split(' ')[0];
+
+            const volVal = parseFloat(document.getElementById('mol-vol').value) || 0;
+            const volFactor = parseFloat(document.getElementById('mol-vol-unit').value);
+            const volSelect = document.getElementById('mol-vol-unit');
+            const volUnitLabel = volSelect.options[volSelect.selectedIndex].text;
+
+            // 몰수(mol) = (concVal * concFactor) * (volVal * volFactor)
+            const molarityInM = concVal * concFactor;
+            const volumeInL = volVal * volFactor;
+            const massInGrams = molarityInM * volumeInL * mw;
+
+            let massDisplay = '';
+            if (massInGrams > 0 && massInGrams < 0.01) {
+                massDisplay = `${(massInGrams * 1000).toFixed(3)} mg`;
+            } else {
+                massDisplay = `${massInGrams.toFixed(4)} g`;
+            }
+
+            document.getElementById('mol-result-mass').textContent = massDisplay;
+            document.getElementById('beaker-label').textContent = `${concVal} ${concUnitLabel}`;
+            document.getElementById('mol-protocol-text').innerHTML = `
+                전자저울로 <strong>${name} ${massDisplay}</strong>을 정밀 측정한 뒤, 증류수에 완전히 녹이고 최종 용액의 부피가 <strong>${volVal} ${volUnitLabel}</strong>가 되도록 눈금을 맞추세요.
+            `;
+        }
+
+        // 2. 원액 희석 계산기 (M1V1 = M2V2)
+        function calcDilution() {
+            const m1 = (parseFloat(document.getElementById('dil-m1').value) || 0) * parseFloat(document.getElementById('dil-m1-unit').value);
+            const m2 = (parseFloat(document.getElementById('dil-m2').value) || 0) * parseFloat(document.getElementById('dil-m2-unit').value);
+            const v2 = parseFloat(document.getElementById('dil-v2').value) || 0;
+            const v2Unit = document.getElementById('dil-v2-unit').value;
+
+            const warnBox = document.getElementById('dil-warning');
+            const resBox = document.getElementById('dil-result-box');
+
+            if (m1 <= 0 || m2 > m1) {
+                warnBox.classList.remove('hidden');
+                resBox.classList.add('opacity-40');
+                return;
+            }
+
+            warnBox.classList.add('hidden');
+            resBox.classList.remove('opacity-40');
+
+            const v1 = (m2 * v2) / m1;
+            const solvent = v2 - v1;
+
+            document.getElementById('dil-v1-out').textContent = `${v1.toFixed(2)} ${v2Unit}`;
+            document.getElementById('dil-solvent-out').textContent = `${solvent.toFixed(2)} ${v2Unit}`;
+        }
+
+        // 3. 연속 희석 (Serial Dilution)
+        function calcSerial() {
+            const startConc = parseFloat(document.getElementById('ser-start').value) || 1;
+            const factor = parseInt(document.getElementById('ser-factor').value, 10) || 10;
+            const finalVol = parseFloat(document.getElementById('ser-vol').value) || 10;
+            const steps = Math.min(8, Math.max(2, parseInt(document.getElementById('ser-steps').value, 10) || 5));
+
+            // 각 튜브에 미리 채워둘 용매 부피와 옮길 시료 부피 계산
+            // 예: 10배 희석, 최종 10mL -> 용매 9mL + 앞 튜브 용액 1mL
+            const transferVol = finalVol / (factor - 1);
+            const diluentVol = finalVol;
+
+            document.getElementById('ser-guide-banner').innerHTML = `
+                💡 <strong>피펫팅 방법:</strong> 각 튜브에 미리 증류수(배지) <strong>${diluentVol.toFixed(2)} mL</strong>씩 분주한 뒤, 앞 단계 튜브에서 <strong>${transferVol.toFixed(2)} mL</strong>를 취해 다음 튜브로 옮기고 잘 섞어주세요.
+            `;
+
+            const grid = document.getElementById('serial-tubes-grid');
+            grid.innerHTML = '';
+
+            for (let i = 1; i <= steps; i++) {
+                const conc = startConc / Math.pow(factor, i);
+                const dilutionRatio = Math.pow(factor, i);
+                const opacity = Math.max(0.15, 0.85 - i * 0.12);
+
+                const card = document.createElement('div');
+                card.className = 'p-3.5 rounded-xl border border-slate-200 bg-slate-50 flex flex-col items-center text-center space-y-2';
+                card.innerHTML = `
+                    <span class="text-xs font-bold text-slate-700">Tube #${i} (1/${dilutionRatio})</span>
+                    <div class="w-10 h-16 rounded-b-full border-2 border-slate-400 overflow-hidden flex items-end bg-white">
+                        <div class="w-full h-3/4 transition-all" style="background-color: rgba(37, 99, 235, ${opacity})"></div>
+                    </div>
+                    <div>
+                        <p class="text-xs font-extrabold mono-font text-blue-700">${conc < 0.001 ? conc.toExponential(2) : Number(conc.toFixed(4))}</p>
+                        <p class="text-[10px] text-slate-400">희석 배수: 10⁻${i === 1 && factor === 10 ? '1' : ''}</p>
+                    </div>
+                `;
+                grid.appendChild(card);
+            }
+        }
+
+        // 4. 표준 완충용액 레시피 계산
+        function calcRecipe() {
+            const key = document.getElementById('recipe-select').value;
+            const targetVol = parseFloat(document.getElementById('recipe-vol').value) || 500;
+            const recipe = RECIPES[key];
+
+            document.getElementById('recipe-desc').innerHTML = `<strong>${recipe.title}:</strong> ${recipe.desc}`;
+            const tbody = document.getElementById('recipe-table-body');
+            tbody.innerHTML = '';
+
+            const ratio = targetVol / 1000;
+            recipe.items.forEach(item => {
+                const needed = (item.amountPerLiter * ratio).toFixed(3);
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td class="py-2.5 px-3 font-semibold text-slate-800">${item.name}</td>
+                    <td class="py-2.5 px-3 text-slate-500 mono-font text-xs">${item.conc}</td>
+                    <td class="py-2.5 px-3 text-right font-extrabold mono-font text-blue-700">${needed} ${item.unit}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            // 증류수 안내 행 추가
+            const waterRow = document.createElement('tr');
+            waterRow.className = 'bg-blue-50/40';
+            waterRow.innerHTML = `
+                <td class="py-2.5 px-3 font-semibold text-blue-900">증류수 (Distilled Water)</td>
+                <td class="py-2.5 px-3 text-blue-600 text-xs">최종 부피 보정</td>
+                <td class="py-2.5 px-3 text-right font-bold mono-font text-blue-900">총 ${targetVol} mL까지 채움</td>
+            `;
+            tbody.appendChild(waterRow);
+        }
+
+        // 실험노트에 현재 계산 결과 저장
+        function saveToLabNote() {
+            let summary = '';
+            if (activeTab === 'molarity') {
+                const name = document.getElementById('mol-name').value;
+                const conc = document.getElementById('mol-conc').value;
+                const cUnit = document.getElementById('mol-conc-unit').options[document.getElementById('mol-conc-unit').selectedIndex].text.split(' ')[0];
+                const vol = document.getElementById('mol-vol').value;
+                const vUnit = document.getElementById('mol-vol-unit').options[document.getElementById('mol-vol-unit').selectedIndex].text;
+                const mass = document.getElementById('mol-result-mass').textContent;
+                summary = `[몰농도 제조] ${name} ${conc}${cUnit} (${vol}${vUnit}) → 시약 ${mass} 측량`;
+            } else if (activeTab === 'dilution') {
+                const v1 = document.getElementById('dil-v1-out').textContent;
+                const solv = document.getElementById('dil-solvent-out').textContent;
+                summary = `[원액 희석] 원액 ${v1} + 증류수 ${solv}`;
+            } else if (activeTab === 'serial') {
+                const factor = document.getElementById('ser-factor').value;
+                const steps = document.getElementById('ser-steps').value;
+                summary = `[연속 희석] ${factor}배씩 총 ${steps}단계 희석 설계`;
+            } else if (activeTab === 'recipes') {
+                const rSelect = document.getElementById('recipe-select');
+                const rName = rSelect.options[rSelect.selectedIndex].text;
+                const rVol = document.getElementById('recipe-vol').value;
+                summary = `[표준 레시피] ${rName} · 총 ${rVol} mL 제조`;
+            }
+
+            const time = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+            labNotes.unshift({ time, summary });
+            renderNotes();
+            showToast('계산 결과가 하단 실험노트에 기록되었습니다.');
+        }
+
+        function renderNotes() {
+            const list = document.getElementById('lab-notes-list');
+            document.getElementById('note-count-badge').textContent = `${labNotes.length}건`;
+
+            if (labNotes.length === 0) {
+                list.innerHTML = '<p class="text-slate-400 py-3 text-center">기록된 계산 내역이 없습니다.</p>';
+                return;
+            }
+
+            list.innerHTML = labNotes.map(n => `
+                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
+                    <span class="font-medium text-slate-800">${n.summary}</span>
+                    <span class="text-[11px] text-slate-400 shrink-0">${n.time}</span>
+                </div>
+            `).join('');
+        }
+
+        function clearNotes() {
+            labNotes = [];
+            renderNotes();
+            showToast('실험노트 기록이 삭제되었습니다.');
+        }
+
+        // 초기 실행
+        window.onload = function() {
+            calcMolarity();
+            calcDilution();
+            calcSerial();
+            calcRecipe();
+        };
+    </script>
+</body>
+</html>
